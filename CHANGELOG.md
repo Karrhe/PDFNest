@@ -2,7 +2,7 @@
 
 All notable changes to PDFNest. Issue IDs refer to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
 
-## Unreleased
+## 0.3.8 — 2026-12-18
 
 ### Changed
 - Settings → Shortcuts says when a recorded shortcut is one macOS keeps for itself (⌘H hides the app, ⌘M
