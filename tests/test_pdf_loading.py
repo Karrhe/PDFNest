@@ -203,3 +203,21 @@ def test_word_rects_line_up_with_rendered_text_on_rotated_pages(tmp_path, rotati
     tolerance = 0.06
     assert box[0] - tolerance <= ink[0] and ink[2] <= box[2] + tolerance
     assert box[1] - tolerance <= ink[1] and ink[3] <= box[3] + tolerance
+
+
+def test_backward_scroll_jumps_are_logged_with_their_cause(tmp_path, window, qapp):
+    path = pdf_factory.create_sample_pdf(tmp_path / "long.pdf", page_count=20, page_size=(300, 400))
+    window.resize(900, 700)
+    window.show()
+    window.scroll_jumps.log_path = tmp_path / "scroll-jumps.log"
+    window.load_pdf(path)
+    bar = window.scroll_area.verticalScrollBar()
+    for _ in range(30):
+        bar.setValue(bar.value() + 40)  # small forward steps: nothing to log
+    window.go_to_page(10)
+    assert not window.scroll_jumps.log_path.exists()
+
+    window.go_to_page(2)  # a jump back by code: logged with the call that made it
+    log = window.scroll_jumps.log_path.read_text(encoding="utf-8")
+    assert "go_to_page" in log
+    assert "page 3/20" in log

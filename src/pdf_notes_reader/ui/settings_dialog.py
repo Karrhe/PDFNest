@@ -37,6 +37,7 @@ from pdf_notes_reader.services.url_scheme import registration_hint as link_regis
 from pdf_notes_reader.services.obsidian import VaultConfig, clean_subfolder
 from pdf_notes_reader.services.backup import create_backup, default_backup_name, verify_backup
 from pdf_notes_reader.settings import clamp_marker_radius, clamp_wheel_scroll_lines, settings_path
+from pdf_notes_reader.shortcuts import platform_shortcut
 from pdf_notes_reader.ui.constants import ANNOTATION_COLORS, SELECTION_COLOR_SETTINGS, SELECTION_SHORTCUTS
 
 
@@ -79,11 +80,11 @@ class SettingsDialog(QDialog):
 
         self.append_selection_shortcut_edit = QKeySequenceEdit()
         shortcut_text = str(settings.get("append_selection_shortcut") or "Ctrl+Shift+C")
-        self.append_selection_shortcut_edit.setKeySequence(QKeySequence(shortcut_text))
+        self.append_selection_shortcut_edit.setKeySequence(QKeySequence(platform_shortcut("append_selection_shortcut", shortcut_text)))
         self.selection_shortcut_edits: dict[str, QKeySequenceEdit] = {}
         for setting_key, (_label, default_shortcut) in SELECTION_SHORTCUTS.items():
             edit = QKeySequenceEdit()
-            edit.setKeySequence(QKeySequence(str(settings.get(setting_key) or default_shortcut)))
+            edit.setKeySequence(QKeySequence(platform_shortcut(setting_key, str(settings.get(setting_key) or default_shortcut))))
             self.selection_shortcut_edits[setting_key] = edit
 
         self.selection_color_combos: dict[str, QComboBox] = {}

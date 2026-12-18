@@ -23,6 +23,7 @@ from pdf_notes_reader.markdown_render import render_markdown_preview
 from pdf_notes_reader.notes import Note
 from pdf_notes_reader.services.annotation_summary import SummaryGroup, annotation_note_body, single_line
 from pdf_notes_reader.services.note_search import note_matches
+from pdf_notes_reader.shortcuts import shortcut_label
 
 ANNOTATION_ROLE = Qt.UserRole
 NOTE_ROW_ROLE = Qt.UserRole + 1
@@ -227,7 +228,7 @@ class NotePanel(QWidget):
         """With an Obsidian vault set, notes are files in the vault and this button opens them."""
         if enabled:
             self.export_button.setText("Open in Obsidian")
-            self.export_button.setToolTip("Save this note to the Obsidian vault and open it in Obsidian (Ctrl+Shift+S)")
+            self.export_button.setToolTip(f"Save this note to the Obsidian vault and open it in Obsidian ({shortcut_label('Ctrl+Shift+S')})")
         else:
             self.export_button.setText("Export MD")
             self.export_button.setToolTip("Export this note as a Markdown file")

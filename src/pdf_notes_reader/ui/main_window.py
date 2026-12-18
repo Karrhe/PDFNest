@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import sys
 import time
+from bisect import bisect_right
 from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
@@ -88,6 +89,7 @@ from pdf_notes_reader.settings import (
 )
 from pdf_notes_reader import sync_store
 from pdf_notes_reader.portable import icloud_stub_for, request_cloud_download
+from pdf_notes_reader.shortcuts import platform_shortcut
 from pdf_notes_reader.storage_migration import migrate_storage
 from pdf_notes_reader.ui.canvas import PdfCanvas, wheel_zoom_delta
 from pdf_notes_reader.ui.constants import APP_TITLE, EXCERPT_MARKER_COLOR, EXCERPT_MARKER_STYLES, SELECTION_COLOR_SETTINGS, SELECTION_SHORTCUTS
@@ -97,6 +99,7 @@ from pdf_notes_reader.ui.note_panel import NotePanel
 from pdf_notes_reader.ui.outline_panel import OutlinePanel
 from pdf_notes_reader.ui.resources import PACKAGE_DIR, PROJECT_DIR
 from pdf_notes_reader.ui.resources import app_resource_path, pic_icon
+from pdf_notes_reader.ui.scroll_diagnostics import ScrollJumpRecorder
 from pdf_notes_reader.ui.settings_dialog import SettingsDialog
 from pdf_notes_reader.pdf.render import PageRenderCache, rendered_page_from_result
 from pdf_notes_reader.pdf.render_worker import RenderJob, RenderWorkerPool
@@ -257,6 +260,9 @@ class MainWindow(QMainWindow):
         if app is not None:
             app.installEventFilter(self)
         self.scroll_area.verticalScrollBar().valueChanged.connect(self._sync_current_page_from_scroll)
+        self.scroll_jumps = ScrollJumpRecorder(app_local_data_dir() / "scroll-jumps.log")
+        self._scroll_jump_document = None
+        self.scroll_area.verticalScrollBar().valueChanged.connect(self._record_scroll_value)
 
         self.note_panel = NotePanel()
         self.note_panel.jump_note_requested.connect(self.jump_to_current_note)
@@ -528,11 +534,15 @@ class MainWindow(QMainWindow):
         self.close_tab_shortcut.activated.connect(self.close_current_pdf_tab)
 
         self.find_shortcuts = []
-        for sequence, handler in (
+        find_bindings = [
             (QKeySequence.Find, self.open_find_bar),
             (QKeySequence("F3"), self.next_search_hit),
             (QKeySequence("Shift+F3"), self.previous_search_hit),
-        ):
+        ]
+        if sys.platform == "darwin":
+            # A Mac's F3 is Mission Control: find next/previous are Command+G / Shift+Command+G there.
+            find_bindings += [(QKeySequence("Ctrl+G"), self.next_search_hit), (QKeySequence("Ctrl+Shift+G"), self.previous_search_hit)]
+        for sequence, handler in find_bindings:
             shortcut = QShortcut(sequence, self)
             shortcut.setContext(Qt.WindowShortcut)
             shortcut.activated.connect(handler)
@@ -547,14 +557,14 @@ class MainWindow(QMainWindow):
 
     def _append_selection_key_sequence(self) -> QKeySequence:
         shortcut_text = str(self.settings.get("append_selection_shortcut") or "Ctrl+Shift+C")
-        sequence = QKeySequence(shortcut_text)
+        sequence = QKeySequence(platform_shortcut("append_selection_shortcut", shortcut_text))
         if sequence.isEmpty():
             sequence = QKeySequence("Ctrl+Shift+C")
         return sequence
 
     def _selection_key_sequence(self, setting_key: str) -> QKeySequence:
-        default_shortcut = SELECTION_SHORTCUTS[setting_key][1]
-        sequence = QKeySequence(str(self.settings.get(setting_key) or default_shortcut))
+        default_shortcut = platform_shortcut(setting_key, SELECTION_SHORTCUTS[setting_key][1])
+        sequence = QKeySequence(platform_shortcut(setting_key, str(self.settings.get(setting_key) or default_shortcut)))
         return sequence if not sequence.isEmpty() else QKeySequence(default_shortcut)
 
     def _refresh_append_selection_shortcut(self) -> None:
@@ -705,7 +715,7 @@ class MainWindow(QMainWindow):
             self.render_page()
         else:
             self._apply_fit_mode(anchor_page=self.page_index, force=True)
-            self._schedule_fit_refresh(anchor_page=self.page_index)
+            self._schedule_fit_refresh()
         self._refresh_document_chrome()
         self._refresh_actions()
         self._sync_vault()
@@ -1015,7 +1025,7 @@ class MainWindow(QMainWindow):
             self.render_page()
         else:
             self._apply_fit_mode(anchor_page=self.page_index, force=True)
-            self._schedule_fit_refresh(anchor_page=self.page_index)
+            self._schedule_fit_refresh()
         if restored_note is not None:
             self.note_panel.set_note(restored_note)
             self._refresh_note_selector(restored_note.id)
@@ -1374,7 +1384,7 @@ class MainWindow(QMainWindow):
             self._suppress_scroll_sync = was_suppressed
 
         self.page_index = anchor_page
-        self._schedule_fit_refresh(anchor_page=anchor_page)
+        self._schedule_fit_refresh()
 
     def set_notes_visible(self, visible: bool) -> None:
         """Shows or hides the notes panel (Note editor and highlights Summary), like Contents."""
@@ -1400,7 +1410,7 @@ class MainWindow(QMainWindow):
             self._suppress_scroll_sync = was_suppressed
 
         self.page_index = anchor_page
-        self._schedule_fit_refresh(anchor_page=anchor_page)
+        self._schedule_fit_refresh()
 
     def _ensure_notes_visible(self) -> None:
         if self.note_panel.isHidden():
@@ -2735,7 +2745,7 @@ class MainWindow(QMainWindow):
         elif request.page_number:
             self.go_to_page_number(request.page_number)
         # Re-anchor any pending fit refresh (e.g. from opening the PDF) to the linked position.
-        self._schedule_fit_refresh(anchor_page=self.page_index)
+        self._schedule_fit_refresh()
         return True
 
     def changeEvent(self, event) -> None:  # noqa: N802 - Qt override
@@ -3235,6 +3245,35 @@ class MainWindow(QMainWindow):
         if needs_render:
             self._schedule_page_window_render()
 
+    def _record_scroll_value(self, value: int) -> None:
+        if self.document is not self._scroll_jump_document:
+            self._scroll_jump_document = self.document
+            self.scroll_jumps.reset(value)
+            return
+        if self.document is None:
+            return
+        rendered = sorted(self.page_canvases)
+        state = (
+            f"page {self.page_index + 1}/{self.document.page_count} zoom {self.zoom:.4f} fit {self.fit_mode} "
+            f"continuous {self.continuous_scroll} scale {self.render_scale} slow {self._pages_render_slowly()} "
+            f"rendered {rendered[0] + 1 if rendered else '-'}..{rendered[-1] + 1 if rendered else '-'} "
+            f"pending {len(self._pending_page_renders)} worker_jobs {len(self._worker_jobs)} "
+            f"suppressed {self._suppress_scroll_sync} max {self.scroll_area.verticalScrollBar().maximum()}"
+        )
+        self.scroll_jumps.value_changed(value, self.scroll_area.viewport().height(), state)
+
+    def _note_input_for_diagnostics(self, watched, event, event_type) -> None:
+        if event_type == QEvent.Wheel and hasattr(self, "scroll_area") and watched is self.scroll_area.viewport():
+            angle, pixel = event.angleDelta(), event.pixelDelta()
+            self.scroll_jumps.note_input(
+                f"wheel angle ({angle.x()},{angle.y()}) pixel ({pixel.x()},{pixel.y()}) phase {event.phase().name} "
+                f"inverted {event.inverted()} mods {event.modifiers().value}"
+            )
+        elif event_type == QEvent.NativeGesture:
+            self.scroll_jumps.note_input(f"gesture {event.gestureType().name} value {event.value():.4f} on {type(watched).__name__}")
+        elif event_type == QEvent.KeyPress and watched is QApplication.focusWidget():
+            self.scroll_jumps.note_input(f"key {event.key()} mods {event.modifiers().value} on {type(watched).__name__}")
+
     def _schedule_page_window_render(self) -> None:
         # Throttle, not debounce: a render already scheduled is kept, so pages keep appearing while
         # the user scrolls continuously instead of only after scrolling stops.
@@ -3282,7 +3321,7 @@ class MainWindow(QMainWindow):
         self.fit_mode = mode
         self._page_window_render_token += 1
         self._apply_fit_mode(anchor_page=anchor_page, force=True)
-        self._schedule_fit_refresh(anchor_page=anchor_page)
+        self._schedule_fit_refresh()
 
     def _apply_fit_mode(
         self,
@@ -3297,8 +3336,11 @@ class MainWindow(QMainWindow):
             return
         if anchor_page is not None:
             self.page_index = max(0, min(anchor_page, self.document.page_count - 1))
-
-        view_anchor = self._fit_view_anchor(self.page_index)
+            view_anchor = self._fit_view_anchor(self.page_index)
+        else:
+            # A delayed refresh (resize, panel toggled): keep what is on screen now. The page it was
+            # scheduled on may be behind by now, and anchoring to it would jump back a page.
+            view_anchor = self._current_fit_view_anchor()
         selection = self._capture_canvas_selection()
 
         self.reader_splitter.updateGeometry()
@@ -3324,6 +3366,7 @@ class MainWindow(QMainWindow):
             return
 
         self.zoom = next_zoom
+        self.page_index = view_anchor[0]
         self._page_window_render_token += 1
         self.render_page(center_current=False, render_neighbors=True)
         self._restore_fit_view_anchor(view_anchor)
@@ -3336,6 +3379,15 @@ class MainWindow(QMainWindow):
         content_y = self.scroll_area.verticalScrollBar().value() + viewport_offset
         relative = (content_y - self.page_tops[page_index]) / self.page_heights[page_index]
         return page_index, max(0.0, min(1.0, relative)), viewport_offset
+
+    def _current_fit_view_anchor(self) -> tuple[int, float, int]:
+        """The fit anchor of the page under the reading line (as _sync_current_page_from_scroll finds it)."""
+        if not self.continuous_scroll or not self.page_tops:
+            return self._fit_view_anchor(self.page_index)
+        viewport_offset = min(80, max(1, self.scroll_area.viewport().height() // 4))
+        content_y = self.scroll_area.verticalScrollBar().value() + viewport_offset
+        page_index = max(0, min(bisect_right(self.page_tops, content_y) - 1, len(self.page_heights) - 1))
+        return self._fit_view_anchor(page_index)
 
     def _restore_fit_view_anchor(self, anchor: tuple[int, float, int]) -> None:
         page_index, relative, viewport_offset = anchor
@@ -3379,21 +3431,26 @@ class MainWindow(QMainWindow):
             self.pages_layout.setContentsMargins(*margins)
 
     def _handle_reader_splitter_moved(self, _pos: int, _index: int) -> None:
-        self._schedule_fit_refresh(anchor_page=self.page_index)
+        self._schedule_fit_refresh()
 
-    def _schedule_fit_refresh(self, *, anchor_page: int | None = None) -> None:
+    def _schedule_fit_refresh(self) -> None:
+        """Re-fits 120 ms after the reader's size changed, anchored on the page on screen by then."""
         if self.fit_mode is not None and self.document is not None:
             self._fit_refresh_token += 1
             token = self._fit_refresh_token
-            page = self.page_index if anchor_page is None else anchor_page
-            QTimer.singleShot(120, lambda page=page, token=token: self._apply_fit_mode(anchor_page=page, token=token))
+            QTimer.singleShot(120, lambda token=token: self._apply_fit_mode(token=token))
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
         super().resizeEvent(event)
-        self._schedule_fit_refresh(anchor_page=self.page_index)
+        self._schedule_fit_refresh()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt override
         event_type = event.type()
+        if event_type in (QEvent.Wheel, QEvent.NativeGesture, QEvent.KeyPress) and hasattr(self, "scroll_jumps"):
+            try:
+                self._note_input_for_diagnostics(watched, event, event_type)
+            except Exception:  # noqa: BLE001 - diagnostics must never disturb input
+                pass
         if event_type == QEvent.KeyPress and self._handle_window_key(watched, event):
             return True
         if event_type == QEvent.WindowActivate and watched is self:
@@ -3405,7 +3462,7 @@ class MainWindow(QMainWindow):
             self.reset_page_number_input()
         if hasattr(self, "scroll_area") and watched is self.scroll_area.viewport():
             if event_type == QEvent.Resize:
-                self._schedule_fit_refresh(anchor_page=self.page_index)
+                self._schedule_fit_refresh()
             elif event_type == QEvent.Wheel:
                 if event.modifiers() & Qt.ControlModifier:
                     self.queue_zoom(wheel_zoom_delta(event))

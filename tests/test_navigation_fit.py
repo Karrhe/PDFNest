@@ -323,6 +323,41 @@ class NavigationFitTest(GuiTestCase):
             finally:
                 window.close()
 
+    def test_delayed_fit_refresh_keeps_the_page_scrolled_to_meanwhile(self) -> None:
+        # A resize schedules a re-fit 120 ms later; scrolling on to the next page in between must not
+        # jump back to the page that was on screen when the resize happened.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            os.environ["PDF_NOTES_READER_DATA_DIR"] = str(tmp_path / "data")
+            pdf_path = tmp_path / "long.pdf"
+            self._create_sample_pdf(pdf_path, page_count=12, page_size=(300, 400))
+
+            window = MainWindow()
+            try:
+                window.resize(1000, 700)
+                window.show()
+                window.load_pdf(pdf_path)
+                window.fit_page("width")
+                QTest.qWait(180)
+                bar = window.scroll_area.verticalScrollBar()
+                bar.setValue(window.page_tops[3] + 20)
+                self.app.processEvents()
+                self.assertEqual(window.page_index, 3)
+
+                zoom = window.zoom
+                window.set_notes_visible(False)  # widens the reader; re-fits while page 3 is on screen
+                self.app.processEvents()
+                bar.setValue(window.page_tops[4] + window.page_heights[4] // 3)
+                self.app.processEvents()
+                self.assertEqual(window.page_index, 4)
+                QTest.qWait(250)
+
+                self.assertNotAlmostEqual(window.zoom, zoom)
+                self.assertEqual(window.page_index, 4)
+                self.assertGreaterEqual(bar.value() + 80, window.page_tops[4])
+            finally:
+                window.close()
+
     def test_fit_width_uses_widest_pdf_page(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

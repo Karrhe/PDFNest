@@ -96,6 +96,13 @@ MACHINE_SETTINGS: frozenset[str] = frozenset(
         "last_pdf_dir",
         "obsidian_vault_dir",
         "register_pdfnest_links",
+        # A Mac's Command key is not a PC's Ctrl, and macOS keeps some Command shortcuts for itself,
+        # so each computer keeps its own shortcuts (see pdf_notes_reader.shortcuts).
+        "append_selection_shortcut",
+        "highlight_selection_shortcut",
+        "underline_selection_shortcut",
+        "append_highlight_selection_shortcut",
+        "append_underline_selection_shortcut",
     }
 )
 # Machine settings holding a folder: a value read from the shared file is only used when it is an

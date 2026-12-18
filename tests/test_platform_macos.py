@@ -118,3 +118,35 @@ def test_file_open_events_are_held_until_the_window_is_ready(qapp) -> None:
         assert Path(received[1][0]) == Path("/tmp/later.pdf")
     finally:
         qapp.removeEventFilter(receiver)
+
+
+# --- keyboard shortcuts --------------------------------------------------------------------------
+
+from pdf_notes_reader import settings as settings_module  # noqa: E402
+from pdf_notes_reader.shortcuts import platform_shortcut  # noqa: E402
+from pdf_notes_reader.ui.constants import SELECTION_SHORTCUTS  # noqa: E402
+
+
+def test_highlight_shortcut_avoids_hide_on_mac() -> None:
+    # Cmd+H hides the app on macOS: the highlight shortcut becomes Control+Command+H, as in Preview.
+    assert platform_shortcut("highlight_selection_shortcut", "Ctrl+H", platform="darwin") == "Meta+Ctrl+H"
+    assert platform_shortcut("highlight_selection_shortcut", "Ctrl+H", platform="win32") == "Ctrl+H"
+
+
+def test_reserved_mac_shortcut_without_mac_default_gets_control_added() -> None:
+    assert platform_shortcut("underline_selection_shortcut", "Ctrl+M", platform="darwin") == "Meta+Ctrl+M"
+    assert platform_shortcut("underline_selection_shortcut", "Alt+Ctrl+H", platform="darwin") == "Meta+Ctrl+Alt+H"
+
+
+def test_no_default_shortcut_is_reserved_on_mac() -> None:
+    defaults = {key: settings_module.DEFAULT_SETTINGS[key] for key in [*SELECTION_SHORTCUTS, "append_selection_shortcut"]}
+    for key, text in defaults.items():
+        mac = platform_shortcut(key, text, platform="darwin")
+        assert mac == platform_shortcut(key, mac, platform="darwin"), key
+    unchanged = {key for key, text in defaults.items() if platform_shortcut(key, text, platform="darwin") == text}
+    assert unchanged == set(defaults) - {"highlight_selection_shortcut"}
+
+
+def test_shortcuts_are_kept_per_computer() -> None:
+    for key in [*SELECTION_SHORTCUTS, "append_selection_shortcut"]:
+        assert key in settings_module.MACHINE_SETTINGS

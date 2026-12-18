@@ -2,6 +2,24 @@
 
 All notable changes to PDFNest. Issue IDs refer to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
 
+## 0.3.7 — 2026-12-18
+
+### Fixed
+- On the Mac, ⌘H hid PDFNest instead of highlighting the selection: ⌘H is macOS's *Hide* shortcut. Mac
+  shortcuts that macOS keeps for itself (⌘H, ⌥⌘H, ⌘M, ⌘Q, ⌘, …) are no longer used. *Highlight
+  selection* is ⌃⌘H on the Mac, as in Preview, and stays Ctrl+H on Windows. Shortcuts are now kept per
+  computer, so one changed on the Mac no longer changes the PC's.
+- On the Mac, *find next / previous* also answer ⌘G / ⇧⌘G (F3 is Mission Control there). Tooltips show
+  shortcuts the way the OS writes them (⇧⌘S on the Mac).
+- With *Fit width* or *Fit height*, the reader sometimes jumped back to the previous page while scrolling.
+  A resize of the reader (window, panels) re-fits it 120 ms later, and that re-fit went back to the page
+  that was on screen when the resize happened. It now keeps the page on screen when it runs.
+
+### Added
+- Diagnostics: when the reader jumps backwards by itself (more than a third of the screen at once), the
+  cause is appended to `.local-data/scroll-jumps.log` on that computer (on the Mac:
+  `~/Library/Application Support/PDFNest/.local-data/`), with the last inputs before it.
+
 ## 0.3.6 — 2026-11-09
 
 ### Fixed
