@@ -2,6 +2,15 @@
 
 All notable changes to PDFNest. Issue IDs refer to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
 
+## Unreleased
+
+### Changed
+- Settings → Shortcuts says when a recorded shortcut is one macOS keeps for itself (⌘H hides the app, ⌘M
+  minimizes, …) and which shortcut PDFNest uses instead.
+- On the Mac the find bar's previous/next tooltips list ⌘G and ⇧⌘G, in Mac key symbols.
+- README: step-by-step Mac install, including how to let macOS open PDFNest the first time (Open Anyway in
+  Privacy & Security, Control-click on Sonoma, or `xattr` in Terminal for "is damaged" messages).
+
 ## 0.3.7 — 2026-12-18
 
 ### Fixed

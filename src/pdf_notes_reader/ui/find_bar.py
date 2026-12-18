@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
 
 from pdf_notes_reader.pdf.search import SearchOptions
+from pdf_notes_reader.shortcuts import shortcut_label
+
+
+def find_keys_hint(previous: bool, platform: str | None = None) -> str:
+    """The keys for the next or previous match, as this OS writes them (⌘G and ⇧⌘G on a Mac too)."""
+    platform = sys.platform if platform is None else platform
+    if platform != "darwin":
+        return "Shift+Enter, Shift+F3" if previous else "Enter, F3"
+    keys = ("Shift+Return", "Shift+F3", "Ctrl+Shift+G") if previous else ("Return", "F3", "Ctrl+G")
+    return ", ".join(shortcut_label(key) for key in keys)
 
 
 class FindBar(QWidget):
@@ -26,9 +38,9 @@ class FindBar(QWidget):
         self.case_checkbox = QCheckBox("Match case")
         self.word_checkbox = QCheckBox("Whole words")
         self.previous_button = QPushButton("↑")
-        self.previous_button.setToolTip("Previous match (Shift+Enter, Shift+F3)")
+        self.previous_button.setToolTip(f"Previous match ({find_keys_hint(previous=True)})")
         self.next_button = QPushButton("↓")
-        self.next_button.setToolTip("Next match (Enter, F3)")
+        self.next_button.setToolTip(f"Next match ({find_keys_hint(previous=False)})")
         self.status_label = QLabel("")
         self.status_label.setObjectName("FindStatus")
         self.close_button = QPushButton("×")

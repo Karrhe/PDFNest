@@ -116,14 +116,41 @@ The outputs are written under `release/`:
 - `PDFNest.app`: the app bundle (for the Mac's own architecture). It declares the `pdfnest://` link scheme and offers itself in Finder's *Open With* menu for PDFs.
 - `PDFNest-<version>-macos-<arch>.dmg`: disk image with the app and an `Applications` shortcut (a `.zip` instead when `hdiutil` is unavailable).
 
-**Installing**: open the `.dmg` and drag PDFNest into Applications. Choose `arm64` for Apple Silicon Macs (M1 and later) and `x86_64` for Intel Macs (Apple menu → About This Mac shows which). Both need macOS 14 Sonoma or later (required by Qt 6.12). The app is ad-hoc signed but not signed with an Apple Developer ID or notarized, so Gatekeeper says it is from an unidentified developer (or that it "is damaged and can't be opened" for downloaded copies). To open it the first time, either:
+### Installing on a Mac
 
-- Control-click PDFNest in Applications → **Open** → **Open** (on macOS 15 and later: try to open it once, then *System Settings → Privacy & Security → Open Anyway*), or
-- remove the download quarantine flag in Terminal:
+1. Download the `.dmg` from the [Releases page](https://github.com/Karrhe/PDFNest/releases): `PDFNest-<version>-macos-arm64.dmg` for Apple Silicon Macs (M1 and later), `PDFNest-<version>-macos-x86_64.dmg` for Intel Macs. *Apple menu → About This Mac* shows which you have (*Chip: Apple M…* or *Processor: Intel*). Both need macOS 14 Sonoma or later (required by Qt 6.12).
+2. Open the `.dmg` and drag **PDFNest** onto the **Applications** shortcut. When updating, choose *Replace*: your notes are kept (see below).
+3. Allow the app to open the first time (once per downloaded version), as described next.
 
-  ```bash
-  xattr -dr com.apple.quarantine /Applications/PDFNest.app
-  ```
+#### Allowing PDFNest to open (Gatekeeper)
+
+PDFNest is ad-hoc signed but not signed with a paid Apple Developer ID or notarized by Apple, so macOS blocks it the first time with *"PDFNest" cannot be opened because Apple cannot check it for malicious software*, *…from an unidentified developer*, or *"PDFNest" is damaged and can't be opened. You should move it to the Trash* (the last one is how newer macOS words it for downloaded unsigned apps; the app is not damaged, do not move it to the Trash). Use one of these:
+
+**Option A: System Settings (macOS 15 Sequoia and later, also works on 14)**
+
+1. Double-click PDFNest in Applications. macOS refuses: click **Done** (not *Move to Trash*).
+2. Open *System Settings → Privacy & Security* and scroll down to *Security*. It shows *"PDFNest" was blocked to protect your Mac*. Click **Open Anyway**.
+3. Confirm with **Open Anyway** again and enter your Mac password or use Touch ID.
+
+PDFNest then opens normally from now on. The *Open Anyway* button only appears for about an hour after the blocked attempt; if it is missing, double-click PDFNest again first.
+
+**Option B: Control-click (macOS 14 Sonoma only)**
+
+Control-click (or right-click) PDFNest in Applications → **Open**, then **Open** in the dialog. macOS 15 removed this shortcut, so use option A or C there.
+
+**Option C: Terminal (any version, also fixes "is damaged")**
+
+Open *Terminal* (in *Applications → Utilities*) and run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/PDFNest.app
+```
+
+This removes the "downloaded from the internet" mark that Gatekeeper checks, and PDFNest opens with a normal double-click. Nothing is printed when it works. If the app is somewhere other than Applications, type `xattr -dr com.apple.quarantine ` (with the trailing space) and drag the app onto the Terminal window to fill in its path.
+
+After installing a newer version, repeat one of the options once: every new download gets the mark again.
+
+PDFNest asks for no other permissions. When you open PDFs or choose a data folder in *Documents*, *Desktop*, *Downloads* or *iCloud Drive*, macOS may ask once whether PDFNest may access that folder: click **Allow**. A choice made by mistake can be changed in *System Settings → Privacy & Security → Files and Folders → PDFNest*.
 
 On macOS the app keeps its data in `~/Library/Application Support/PDFNest/` (`Note_PDFNest/` and `.local-data/`), not inside the app bundle, so replacing the app with a newer version keeps your notes. A data folder chosen in Settings and `PDF_NOTES_READER_DATA_DIR` still take precedence. Running from source on a Mac keeps data in the project folder, as on Windows.
 

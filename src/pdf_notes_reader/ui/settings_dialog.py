@@ -37,7 +37,7 @@ from pdf_notes_reader.services.url_scheme import registration_hint as link_regis
 from pdf_notes_reader.services.obsidian import VaultConfig, clean_subfolder
 from pdf_notes_reader.services.backup import create_backup, default_backup_name, verify_backup
 from pdf_notes_reader.settings import clamp_marker_radius, clamp_wheel_scroll_lines, settings_path
-from pdf_notes_reader.shortcuts import platform_shortcut
+from pdf_notes_reader.shortcuts import platform_shortcut, reserved_shortcut_notice
 from pdf_notes_reader.ui.constants import ANNOTATION_COLORS, SELECTION_COLOR_SETTINGS, SELECTION_SHORTCUTS
 
 
@@ -86,6 +86,14 @@ class SettingsDialog(QDialog):
             edit = QKeySequenceEdit()
             edit.setKeySequence(QKeySequence(platform_shortcut(setting_key, str(settings.get(setting_key) or default_shortcut))))
             self.selection_shortcut_edits[setting_key] = edit
+        # On a Mac, says when a recorded shortcut belongs to macOS (Cmd+H hides the app) and which one is used.
+        self.reserved_shortcut_label = QLabel("")
+        self.reserved_shortcut_label.setObjectName("ReservedShortcutNotice")
+        self.reserved_shortcut_label.setWordWrap(True)
+        self.reserved_shortcut_label.setVisible(False)
+        self.append_selection_shortcut_edit.keySequenceChanged.connect(lambda _seq: self.update_reserved_shortcut_notice())
+        for edit in self.selection_shortcut_edits.values():
+            edit.keySequenceChanged.connect(lambda _seq: self.update_reserved_shortcut_notice())
 
         self.selection_color_combos: dict[str, QComboBox] = {}
         for setting_key, (_label, default_color) in SELECTION_COLOR_SETTINGS.items():
@@ -208,6 +216,7 @@ class SettingsDialog(QDialog):
         shortcuts_form.addRow("Add selection to current note", self.append_selection_shortcut_edit)
         for setting_key, (label, _default_shortcut) in SELECTION_SHORTCUTS.items():
             shortcuts_form.addRow(label, self.selection_shortcut_edits[setting_key])
+        shortcuts_form.addRow("", self.reserved_shortcut_label)
 
         annotation_colors_form = QFormLayout()
         for setting_key, (label, _default_color) in SELECTION_COLOR_SETTINGS.items():
@@ -408,6 +417,17 @@ class SettingsDialog(QDialog):
     def append_selection_shortcut(self) -> str:
         sequence = self.append_selection_shortcut_edit.keySequence().toString(QKeySequence.PortableText)
         return sequence or "Ctrl+Shift+C"
+
+    def update_reserved_shortcut_notice(self, platform: str | None = None) -> None:
+        edits = [("append_selection_shortcut", self.append_selection_shortcut_edit), *self.selection_shortcut_edits.items()]
+        notices = []
+        for setting_key, edit in edits:
+            text = edit.keySequence().toString(QKeySequence.PortableText)
+            notice = reserved_shortcut_notice(setting_key, text, platform) if text else ""
+            if notice and notice not in notices:
+                notices.append(notice)
+        self.reserved_shortcut_label.setText("\n".join(notices))
+        self.reserved_shortcut_label.setVisible(bool(notices))
 
     @property
     def selection_shortcuts(self) -> dict[str, str]:

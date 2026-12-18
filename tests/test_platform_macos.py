@@ -150,3 +150,47 @@ def test_no_default_shortcut_is_reserved_on_mac() -> None:
 def test_shortcuts_are_kept_per_computer() -> None:
     for key in [*SELECTION_SHORTCUTS, "append_selection_shortcut"]:
         assert key in settings_module.MACHINE_SETTINGS
+
+
+from PySide6.QtGui import QKeySequence  # noqa: E402
+from pdf_notes_reader.shortcuts import reserved_shortcut_notice  # noqa: E402
+from pdf_notes_reader.ui.find_bar import find_keys_hint  # noqa: E402
+
+
+def test_reserved_shortcut_notice_names_the_system_action_and_the_replacement(qapp) -> None:
+    notice = reserved_shortcut_notice("highlight_selection_shortcut", "Ctrl+H", platform="darwin")
+    assert "hides PDFNest" in notice
+    assert notice.endswith(f"PDFNest uses {QKeySequence('Meta+Ctrl+H').toString(QKeySequence.NativeText)}.")
+    assert reserved_shortcut_notice("highlight_selection_shortcut", "Ctrl+H", platform="win32") == ""
+    assert reserved_shortcut_notice("underline_selection_shortcut", "Ctrl+U", platform="darwin") == ""
+
+
+def test_settings_warn_when_a_reserved_mac_key_is_recorded(qapp, isolated_storage, tmp_path) -> None:
+    from pdf_notes_reader.ui.settings_dialog import SettingsDialog
+
+    isolated_storage.mkdir(parents=True, exist_ok=True)
+    dialog = SettingsDialog(settings={}, themes={"beige": {}}, data_dir=isolated_storage, note_json_path=None,
+                            markdown_dir=tmp_path / "md", theme_dir=tmp_path / "themes")
+    # The dialog opens with this computer's values; start from what a Mac would show.
+    for setting_key, other in dialog.selection_shortcut_edits.items():
+        other.setKeySequence(QKeySequence(platform_shortcut(setting_key, other.keySequence().toString(QKeySequence.PortableText), "darwin")))
+    edit = dialog.selection_shortcut_edits["underline_selection_shortcut"]
+    edit.setKeySequence(QKeySequence("Ctrl+M"))
+    dialog.update_reserved_shortcut_notice(platform="darwin")
+    assert not dialog.reserved_shortcut_label.isHidden()
+    assert "minimizes the window" in dialog.reserved_shortcut_label.text()
+    edit.setKeySequence(QKeySequence("Ctrl+U"))
+    dialog.update_reserved_shortcut_notice(platform="darwin")
+    assert dialog.reserved_shortcut_label.isHidden()
+    edit.setKeySequence(QKeySequence("Ctrl+M"))
+    dialog.update_reserved_shortcut_notice(platform="win32")
+    assert dialog.reserved_shortcut_label.isHidden()
+    dialog.deleteLater()
+
+
+def test_find_hints_mention_cmd_g_only_on_mac(qapp) -> None:
+    assert find_keys_hint(previous=False, platform="win32") == "Enter, F3"
+    assert find_keys_hint(previous=True, platform="win32") == "Shift+Enter, Shift+F3"
+    mac_next = find_keys_hint(previous=False, platform="darwin")
+    assert QKeySequence("Ctrl+G").toString(QKeySequence.NativeText) in mac_next
+    assert QKeySequence("Ctrl+Shift+G").toString(QKeySequence.NativeText) in find_keys_hint(previous=True, platform="darwin")
