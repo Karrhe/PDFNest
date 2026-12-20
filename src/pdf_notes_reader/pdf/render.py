@@ -21,8 +21,9 @@ __all__ = ["MAX_PAGE_PIXELS", "PageRenderCache", "RenderedPage", "page_render_sc
 
 logger = logging.getLogger(__name__)
 
-# Total device pixels kept in the cache (about 25 A4 pages at 125% zoom, 2x precision).
-DEFAULT_CACHE_PIXELS = 80_000_000
+# Total device pixels kept for all open PDFs together (about 40 A4 pages at 125% zoom, 2x precision;
+# at most roughly 480 MB of pixmaps).
+DEFAULT_CACHE_PIXELS = 120_000_000
 
 
 @dataclass
@@ -51,41 +52,82 @@ def _zoom_key(value: float) -> int:
 
 
 class PageRenderCache:
+    """Rendered pages of every open PDF, least recently used first, within one pixel budget.
+
+    Like a browser keeping recently viewed tabs in memory, switching back to another open PDF shows
+    its pages at once instead of rendering them again. A closed or re-opened document must be
+    dropped with ``forget``; the cache keeps a reference to every document it holds pages of, so a
+    closed document's identity cannot be reused by a new one while its pages are still here.
+    """
+
     def __init__(self, *, max_pixels: int = DEFAULT_CACHE_PIXELS) -> None:
         self.max_pixels = max_pixels
-        self._entries: OrderedDict[tuple[int, int, int], RenderedPage] = OrderedDict()
+        self._entries: OrderedDict[tuple[int, int, int, int], RenderedPage] = OrderedDict()
+        self._documents: dict[int, fitz.Document] = {}
         self._pixels = 0
-        self._document: fitz.Document | None = None
         self.rasterizations = 0
 
     def clear(self) -> None:
         self._entries.clear()
+        self._documents.clear()
         self._pixels = 0
 
-    def bind(self, document: fitz.Document | None) -> None:
-        """Drops cached pages when the reader switches to (or re-opens) a different document."""
-        if document is not self._document:
-            self._document = document
-            self.clear()
+    def forget(self, document: fitz.Document | None) -> None:
+        """Drops the pages of a document that was closed or replaced."""
+        if document is None or self._documents.pop(id(document), None) is None:
+            return
+        doc_key = id(document)
+        for key in [key for key in self._entries if key[0] == doc_key]:
+            self._pixels -= self._entries.pop(key).device_pixels
+
+    def _key(self, document: fitz.Document, page_index: int, zoom: float, render_scale: float) -> tuple[int, int, int, int]:
+        return (id(document), page_index, _zoom_key(zoom), _zoom_key(render_scale))
+
+    def _holds(self, document: fitz.Document | None) -> bool:
+        return document is not None and self._documents.get(id(document)) is document
 
     def has(self, document: fitz.Document | None, page_index: int, zoom: float, render_scale: float) -> bool:
         """True when ``render`` would return a cached page without rasterizing."""
-        return document is self._document and (page_index, _zoom_key(zoom), _zoom_key(render_scale)) in self._entries
+        return self._holds(document) and self._key(document, page_index, zoom, render_scale) in self._entries
+
+    def documents(self) -> int:
+        """How many documents have pages in the cache."""
+        return len({key[0] for key in self._entries})
 
     def preview(self, document: fitz.Document | None, page_index: int) -> RenderedPage | None:
         """The most recent render of a page at any zoom, shown scaled while the exact one renders."""
-        if document is not self._document:
+        if not self._holds(document):
             return None
-        for (cached_page, _zoom, _scale), rendered in reversed(self._entries.items()):
-            if cached_page == page_index:
+        doc_key = id(document)
+        for (cached_doc, cached_page, _zoom, _scale), rendered in reversed(self._entries.items()):
+            if cached_doc == doc_key and cached_page == page_index:
                 return rendered
         return None
 
     def store(self, document: fitz.Document, page_index: int, zoom: float, render_scale: float, rendered: RenderedPage) -> None:
-        """Adds a page rasterized elsewhere (a render worker). Ignored for another document."""
-        if document is not self._document or rendered.error:
+        """Adds a page rasterized elsewhere (a render worker)."""
+        if rendered.error or document is None:
             return
-        key = (page_index, _zoom_key(zoom), _zoom_key(render_scale))
+        self._add(self._key(document, page_index, zoom, render_scale), document, rendered)
+
+    def render(self, document: fitz.Document, page_index: int, zoom: float, render_scale: float) -> RenderedPage:
+        key = self._key(document, page_index, zoom, render_scale)
+        if self._holds(document):
+            cached = self._entries.get(key)
+            if cached is not None:
+                self._entries.move_to_end(key)
+                return cached
+        rendered = rasterize_page(document, page_index, zoom, render_scale)
+        self.rasterizations += 1
+        if not rendered.error:
+            self._add(key, document, rendered)
+        return rendered
+
+    def _add(self, key: tuple[int, int, int, int], document: fitz.Document, rendered: RenderedPage) -> None:
+        held = self._documents.get(key[0])
+        if held is not None and held is not document:
+            self.forget(held)  # defensive: an id reused by a new document never shows old pages
+        self._documents[key[0]] = document
         old = self._entries.pop(key, None)
         if old is not None:
             self._pixels -= old.device_pixels
@@ -93,29 +135,15 @@ class PageRenderCache:
         self._pixels += rendered.device_pixels
         self._evict()
 
-    def render(self, document: fitz.Document, page_index: int, zoom: float, render_scale: float) -> RenderedPage:
-        self.bind(document)
-        key = (page_index, _zoom_key(zoom), _zoom_key(render_scale))
-        cached = self._entries.get(key)
-        if cached is not None:
-            self._entries.move_to_end(key)
-            return cached
-        rendered = rasterize_page(document, page_index, zoom, render_scale)
-        self.rasterizations += 1
-        if not rendered.error:
-            self._entries[key] = rendered
-            self._pixels += rendered.device_pixels
-            self._evict()
-        return rendered
-
     def _evict(self) -> None:
         while self._pixels > self.max_pixels and len(self._entries) > 1:
-            _key, old = self._entries.popitem(last=False)
+            key, old = self._entries.popitem(last=False)
             self._pixels -= old.device_pixels
+            if not any(other[0] == key[0] for other in self._entries):
+                self._documents.pop(key[0], None)
 
     def __len__(self) -> int:
         return len(self._entries)
-
 
 def rasterize_page(document: fitz.Document, page_index: int, zoom: float, render_scale: float) -> RenderedPage:
     """Renders one page. A broken page yields an error placeholder instead of raising."""

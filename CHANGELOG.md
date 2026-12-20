@@ -2,6 +2,14 @@
 
 All notable changes to PDFNest. Issue IDs refer to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
 
+## Unreleased
+
+### Changed
+- Switching back to another open PDF tab shows its pages at once instead of rendering them again: the
+  page cache now keeps the rendered pages of every open PDF (like a browser's open tabs), least recently
+  used first, within one shared budget raised from 80 to 120 megapixels (at most about 480 MB). Closing
+  or re-opening a PDF frees its pages.
+
 ## 0.3.8 — 2026-12-18
 
 ### Changed

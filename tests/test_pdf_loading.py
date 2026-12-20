@@ -125,7 +125,13 @@ def test_cache_rasterizes_each_page_and_zoom_once(tmp_path, qapp):
 
     other = fitz.open(pdf_factory.create_sample_pdf(tmp_path / "d.pdf", page_count=1))
     cache.render(other, 0, 1.25, 2.0)
-    assert len(cache) == 1  # switching documents drops the old pages
+    assert len(cache) == 5  # the other PDF's pages stay, like a browser's open tabs
+    cache.render(document, 0, 1.25, 2.0)
+    assert cache.rasterizations == 5
+
+    cache.forget(document)  # closed or re-opened
+    assert len(cache) == 1 and cache.documents() == 1
+    assert not cache.has(document, 0, 1.25, 2.0)
 
 
 def test_cache_respects_pixel_budget(tmp_path, qapp):
@@ -169,7 +175,23 @@ def test_broken_page_shows_placeholder_and_others_render(tmp_path, window, monke
     for page_index in range(3):
         window.go_to_page(page_index)
         assert page_index in window.page_canvases
-    assert not window.render_cache._entries.get((1, 12500, 20000))  # failures are not cached
+    assert not window.render_cache.has(window.document, 1, window.zoom, window.render_scale)  # failures are not cached
+
+
+def test_switching_back_to_an_open_pdf_reuses_its_rendered_pages(tmp_path, window, qapp):
+    first = pdf_factory.create_sample_pdf(tmp_path / "first.pdf", page_count=4)
+    second = pdf_factory.create_sample_pdf(tmp_path / "second.pdf", page_count=4)
+    window.resize(900, 700)
+    window.load_pdf(first)
+    first_document = window.document
+    window.load_pdf(second)
+    assert window.document is not first_document
+    before = window.render_cache.rasterizations
+    window.load_pdf(first)  # already open: switches back to its tab
+    assert window.document is first_document
+    assert window.render_cache.rasterizations == before
+    window.close_document()
+    assert not window.render_cache.has(first_document, 0, window.zoom, window.render_scale)
 
 
 # --- text geometry -----------------------------------------------------------------------------

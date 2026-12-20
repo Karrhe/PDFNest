@@ -765,6 +765,7 @@ class MainWindow(QMainWindow):
         if closing_active:
             self._save_active_pdf_tab_state()
 
+        self.render_cache.forget(state.document)
         state.document.close()
         self.pdf_tabs.pop(pdf_key, None)
         self._updating_pdf_tabs = True
@@ -815,6 +816,7 @@ class MainWindow(QMainWindow):
     def _close_all_pdf_tabs(self) -> None:
         self._save_active_pdf_tab_state()
         for state in list(self.pdf_tabs.values()):
+            self.render_cache.forget(state.document)
             state.document.close()
         self.pdf_tabs.clear()
         self._updating_pdf_tabs = True
@@ -1040,6 +1042,7 @@ class MainWindow(QMainWindow):
         key = self.active_pdf_key
         state = self.pdf_tabs.pop(key, None) if key is not None else None
         if state is not None:
+            self.render_cache.forget(state.document)
             state.document.close()
             index = self._pdf_tab_index(state.pdf_key)
             if index > 0:
@@ -1051,6 +1054,7 @@ class MainWindow(QMainWindow):
         elif self.document is not None:
             self._auto_save_current_note()
             self._record_current_pdf()
+            self.render_cache.forget(self.document)
             self.document.close()
         self._clear_current_pdf_state()
 
@@ -2886,6 +2890,7 @@ class MainWindow(QMainWindow):
         if answer != QMessageBox.Yes:
             return
         view = self._current_view_snapshot()
+        self.render_cache.forget(self.document)
         self.document.close()
         try:
             restore_backup(self.pdf_path)
@@ -2899,10 +2904,10 @@ class MainWindow(QMainWindow):
         """Re-opens the active PDF after its file was replaced, keeping notes, tab and view."""
         if self.pdf_path is None:
             return
+        self.render_cache.forget(self.document)
         document = reopen_pdf(self.pdf_path, self.document_password)
         self.document = document
         self.page_text_words_cache = {}
-        self.render_cache.clear()
         self.chapter_lookup.invalidate()
         state = self.pdf_tabs.get(self.pdf_key) if self.pdf_key else None
         if state is not None:
