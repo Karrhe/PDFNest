@@ -2,7 +2,7 @@
 
 All notable changes to PDFNest. Issue IDs refer to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
 
-## Unreleased
+## 0.3.9 — 2026-12-20
 
 ### Changed
 - Switching back to another open PDF tab shows its pages at once instead of rendering them again: the
